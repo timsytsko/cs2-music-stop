@@ -3,12 +3,28 @@ namespace Cs2MusicStop.Core;
 public sealed class RoundController(SpotifyPlayback playback)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool _enabled = true;
     private RoundPhase _phase;
     private bool _pauseHandled;
     private IMediaSession? _pausedSession;
     private long? _latestTimestamp;
     private long? _liveTimestamp;
     private long? _roundOverTimestamp;
+
+    /// <returns>A diagnostic if disabling could not restore owned playback, otherwise null.</returns>
+    public async Task<string?> SetEnabledAsync(bool enabled)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            _enabled = enabled;
+            return enabled ? null : await ResumeOwnedSessionAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     public async Task ApplyAsync(GameSnapshot snapshot)
     {
@@ -61,7 +77,7 @@ public sealed class RoundController(SpotifyPlayback playback)
                 _pauseHandled = true;
                 await ResumeOwnedSessionAsync();
             }
-            else if (!_pauseHandled && snapshot is { Phase: RoundPhase.Live, Player: PlayerStatus.Alive })
+            else if (_enabled && !_pauseHandled && snapshot is { Phase: RoundPhase.Live, Player: PlayerStatus.Alive })
             {
                 _pauseHandled = true;
                 _pausedSession = await playback.TryPauseAsync();
@@ -73,12 +89,12 @@ public sealed class RoundController(SpotifyPlayback playback)
         }
     }
 
-    private async Task ResumeOwnedSessionAsync()
+    private async Task<string?> ResumeOwnedSessionAsync()
     {
-        if (_pausedSession is { } session)
-        {
-            _pausedSession = null;
-            await playback.ResumeAsync(session);
-        }
+        if (_pausedSession is not { } session)
+            return null;
+
+        _pausedSession = null;
+        return await playback.ResumeAsync(session);
     }
 }

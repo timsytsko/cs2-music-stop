@@ -50,25 +50,32 @@ public sealed class SpotifyPlayback(IMediaSessions sessions, Action<string> log)
         return null;
     }
 
-    internal async Task ResumeAsync(IMediaSession session)
+    internal async Task<string?> ResumeAsync(IMediaSession session)
     {
         try
         {
             if (!(await sessions.GetSessionsAsync()).Contains(session))
-            {
-                log("The Spotify media session that was paused is no longer available.");
-                return;
-            }
+                return ReportResumeFailure("The Spotify media session that was paused is no longer available.");
 
             if (session.GetState() != PlaybackState.Paused)
-                return;
+                return null;
 
-            log(await session.PlayAsync() ? "Resumed Spotify." : "Spotify did not accept the play command.");
+            if (!await session.PlayAsync())
+                return ReportResumeFailure("Spotify did not accept the play command.");
+
+            log("Resumed Spotify.");
+            return null;
         }
         catch (Exception error)
         {
-            log($"Could not resume Spotify: {error.Message}");
+            return ReportResumeFailure($"Could not resume Spotify: {error.Message}");
         }
+    }
+
+    private string ReportResumeFailure(string message)
+    {
+        log(message);
+        return message;
     }
 
     private static bool IsSpotify(IMediaSession session) =>

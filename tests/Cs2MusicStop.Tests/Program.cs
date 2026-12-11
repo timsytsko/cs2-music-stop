@@ -290,6 +290,110 @@ var cases = new (string Name, Func<Task> Run)[]
             Equal(1, spotify.PlayRequests);
         }
     }),
+    ("Disabling resumes the owned session once and preserves the round's pause decision", async () =>
+    {
+        var spotify = new FakeSession(desktopId);
+        var (controller, _) = Setup(spotify);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 120));
+        Equal<string?>(null, await controller.SetEnabledAsync(false));
+        Equal<string?>(null, await controller.SetEnabledAsync(false));
+        Equal(PlaybackState.Playing, spotify.State);
+        Equal(1, spotify.PlayRequests);
+
+        await controller.SetEnabledAsync(true);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 121));
+        Equal(1, spotify.PauseRequests);
+        await controller.ApplyAsync(new(RoundPhase.FreezeTime, PlayerStatus.Alive, 122));
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 123));
+        Equal(2, spotify.PauseRequests);
+    }),
+    ("Re-enabling waits for an eligible live snapshot and ignores stale snapshots", async () =>
+    {
+        var spotify = new FakeSession(desktopId);
+        var (controller, _) = Setup(spotify);
+        await controller.SetEnabledAsync(false);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 120));
+        await controller.SetEnabledAsync(true);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 119));
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Unknown, 121));
+        Equal(0, spotify.PauseRequests);
+
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 122));
+        Equal(1, spotify.PauseRequests);
+    }),
+    ("A death seen while disabled rules out pause in that round", async () =>
+    {
+        var spotify = new FakeSession(desktopId);
+        var (controller, _) = Setup(spotify);
+        await controller.SetEnabledAsync(false);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Dead, 120));
+        await controller.SetEnabledAsync(true);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 121));
+        Equal(0, spotify.PauseRequests);
+    }),
+    ("Disabling leaves manually paused and replacement sessions paused", async () =>
+    {
+        var spotify = new FakeSession(desktopId) { State = PlaybackState.Paused };
+        var (controller, source) = Setup(spotify);
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 120));
+        Equal<string?>(null, await controller.SetEnabledAsync(false));
+        Equal(0, spotify.PlayRequests);
+
+        spotify.State = PlaybackState.Playing;
+        await controller.SetEnabledAsync(true);
+        await controller.ApplyAsync(new(RoundPhase.FreezeTime, PlayerStatus.Alive, 121));
+        await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive, 122));
+        Equal(PlaybackState.Paused, spotify.State);
+
+        var replacement = new FakeSession(desktopId) { State = PlaybackState.Paused };
+        source.Sessions = [replacement];
+        await controller.SetEnabledAsync(false);
+        Equal(0, spotify.PlayRequests);
+        Equal(0, replacement.PlayRequests);
+    }),
+    ("A failed resume reports its diagnostic and leaves automation disabled", async () =>
+    {
+        foreach (var command in new Func<Task<bool>>[]
+        {
+            () => Task.FromResult(false),
+            () => Task.FromException<bool>(new InvalidOperationException("Simulated play failure"))
+        })
+        {
+            var spotify = new FakeSession(desktopId) { PlayCommand = command };
+            var messages = new List<string>();
+            var sessions = new FakeSessions { Sessions = [spotify] };
+            var controller = new RoundController(new SpotifyPlayback(sessions, messages.Add));
+            await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive));
+            messages.Clear();
+            var diagnostic = await controller.SetEnabledAsync(false);
+            Equal(true, !string.IsNullOrWhiteSpace(diagnostic));
+            Equal(diagnostic, messages.Single());
+            Equal<string?>(null, await controller.SetEnabledAsync(false));
+            Equal(PlaybackState.Paused, spotify.State);
+            Equal(1, spotify.PlayRequests);
+
+            spotify.State = PlaybackState.Playing;
+            await controller.ApplyAsync(new(RoundPhase.FreezeTime, PlayerStatus.Alive));
+            await controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive));
+            Equal(1, spotify.PauseRequests);
+        }
+    }),
+    ("Disable waits for the outstanding pause and then restores playback", async () =>
+    {
+        var paused = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var spotify = new FakeSession(desktopId) { PauseCommand = () => paused.Task };
+        var (controller, _) = Setup(spotify);
+        var live = controller.ApplyAsync(new(RoundPhase.Live, PlayerStatus.Alive));
+        var disable = controller.SetEnabledAsync(false);
+        Equal(false, disable.IsCompleted);
+        Equal(0, spotify.PlayRequests);
+
+        paused.SetResult(true);
+        await Task.WhenAll(live, disable).WaitAsync(TimeSpan.FromSeconds(5));
+        Equal(PlaybackState.Playing, spotify.State);
+        Equal(1, spotify.PauseRequests);
+        Equal(1, spotify.PlayRequests);
+    }),
     ("An overlapping death waits for the outstanding pause operation", async () =>
     {
         var paused = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);

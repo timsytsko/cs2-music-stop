@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
-$app = Join-Path $PSScriptRoot '../src/Cs2MusicStop/bin/Release/net10.0-windows10.0.19041.0/Cs2MusicStop.exe'
+$app = Join-Path $PSScriptRoot '../src/Cs2MusicStop/bin/Release/net10.0-windows10.0.19041.0/Cs2MusicStop.dll'
+$arguments = '"{0}" --headless' -f $app
 $origin = 'http://127.0.0.1:32123'
 
 function Assert-Status($expected, $method, $route, $body = $null, $contentType = 'application/json', $hostHeader = $null) {
@@ -36,7 +37,7 @@ $client.Timeout = [TimeSpan]::FromSeconds(5)
 $logs = Split-Path -Parent $app
 $process = $null
 try {
-    $process = Start-Process -FilePath $app -WindowStyle Hidden -PassThru `
+    $process = Start-Process -FilePath 'dotnet' -ArgumentList $arguments -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $logs 'http-smoke.stdout.log') `
         -RedirectStandardError (Join-Path $logs 'http-smoke.stderr.log')
     Start-Sleep -Milliseconds 500

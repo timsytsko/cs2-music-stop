@@ -12,7 +12,9 @@ CS2 Music Stop pauses Spotify desktop when you're alive in a live Counter-Strike
    dotnet run --project src/Cs2MusicStop -c Release
    ```
 
-Keep the utility running in your Windows desktop session while you play. Press **Ctrl+C** to exit. If Spotify is paused when the utility exits or CS2 stops sending updates mid-round, you can resume it in Spotify.
+Automation starts enabled each time you launch the utility. Use **Disable** to stop automatic pauses and attempt to resume Spotify if the utility paused it. The game listener stays connected. Use **Enable** to resume automation on the next eligible update. If the utility already made its pause decision for the current round, it waits for the next round.
+
+Closing the window hides it in the Windows notification area. Right-click the tray icon to open the window, change the automation state, or exit. **Exit** attempts to resume Spotify if the utility paused it, then shuts down the listener. If the utility is forcibly stopped or CS2 stops sending updates mid-round, you can resume playback in Spotify.
 
 ## Build
 
@@ -24,6 +26,12 @@ dotnet build src/Cs2MusicStop -c Release
 
 The executable is written to `src/Cs2MusicStop/bin/Release/net10.0-windows10.0.19041.0/Cs2MusicStop.exe`.
 
+To run in a terminal after building, use the .NET entry DLL. Press **Ctrl+C** to exit headless mode.
+
+```powershell
+dotnet ./src/Cs2MusicStop/bin/Release/net10.0-windows10.0.19041.0/Cs2MusicStop.dll --headless
+```
+
 ## Verification
 
 Build the Release configuration using the command above, then run:
@@ -33,6 +41,8 @@ dotnet run --project tests/Cs2MusicStop.Tests -c Release
 ./tests/http-smoke.ps1
 ```
 
-Stop any running instance of the utility before running the HTTP smoke test so TCP port 32123 is free. To check the game integration, play two consecutive rounds with music playing. Check that playback continues in freeze time, pauses when active play starts, and resumes on death or round end. The utility logs successful playback commands and failures.
+Stop any running instance of the utility before running the HTTP smoke test so TCP port 32123 is free. To check the game integration, play two consecutive rounds with music playing. Check that playback continues in freeze time, pauses when active play starts, and resumes on death or round end.
+
+To check the desktop controls, close the window and reopen it from the tray. Toggle automation in both places and verify that the displayed state agrees. During a live round after the utility pauses Spotify, use **Disable** or **Exit** and check that Spotify resumes. The window shows the latest playback message, and headless mode prints playback messages to the terminal.
 
 The utility recognizes the Spotify Windows desktop installer and Microsoft Store media session IDs. Spotify must expose one Windows media session with a track playing when the utility first sees you alive in a live round.
